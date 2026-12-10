@@ -1,6 +1,6 @@
 # SIMMRA Civil-Resilience Environment (`simmra_puffer_env`)
 
-A standalone, zero-allocation Rust + Python vectorized RL environment modeling coupled compound flood-surge, microgrid dispatch, hospital reserve margins, and transit corridor flow under **IGIA** (Inter-Generational Infrastructure Architeture) constraints.
+A standalone, zero-allocation Rust + Python vectorized RL environment modeling coupled compound flood-surge, microgrid dispatch, hospital reserve margins, and transit corridor flow under **IGIA** (Inter-Generational Infrastructure Architecture) constraints.
 
 ## Acknowledgements
 - **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Built directly on PufferLib's flat-buffer `Ocean` C-ABI design (`c_reset` / `c_step` over contiguous `observations`, `actions`, `rewards`, and `terminals` arrays) and token-dense engineering style (` `).
