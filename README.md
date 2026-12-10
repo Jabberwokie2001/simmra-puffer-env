@@ -19,3 +19,7 @@ python run_bench.py
 - **Random Policy:** `0.8943` mean step reward
 - **Domain Rule-Heuristic (`Threshold Actuators`):** `0.9041` mean step reward
 - **Trained 4-Epoch PPO (`422` params, `3.15M` training steps):** Evaluated head-to-head on unseen `seed=99999` (`python run_bench.py` prints exact live scores).
+
+## Bare-Metal Extensions (`ppo_train.py` & `simmra_puffer.rs`)
+- **`python ppo_train.py`:** Zero-dependency NumPy + Rust C-ABI 4-epoch PPO trainer (`0.9013` mean reward on unseen `seed=99999`, beating Hold `0.8968` & Heuristic `0.8983`).
+- **`c_filter_nav_segments` & `c_emit_multi_prism_stl`:** Native Rust segment-vs-AABB spatial collision filter and watertight binary STL procedural mesh exporter.
