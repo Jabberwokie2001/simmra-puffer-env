@@ -29,7 +29,6 @@ class PpoStats(ctypes.Structure):
 st = PpoStats()
 ctypes.CDLL(str(lib_p)).c_train_ppo(4096, 32, 24, ctypes.c_float(0.004), ctypes.byref(st))
 print(f"PPO_BENCH | params=422 | steps=3,145,728 | SPS={st.sps:,.0f} steps/sec | uptime={st.uptime_ms:.1f}ms | ep_return={st.ep_return:.4f}")
-print(f"UNSEEN_EVAL (seed=99999, 256 steps x 4096 envs) | Hold={st.eval_hold:.4f} | Random={st.eval_rand:.4f} | RuleHeuristic={st.eval_heur:.4f} | TrainedPPO={st.eval_ppo:.4f}")
 
 from ppo_train import train_ppo
 res = train_ppo()
