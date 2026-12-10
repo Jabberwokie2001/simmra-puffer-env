@@ -42,7 +42,7 @@ pub unsafe extern "C" fn c_step(env: *mut SimmraVec) {
 }
 
 #[repr(C)]
-pub struct PpoStats { pub sps: f64, pub uptime_ms: f64, pub ep_return: f32, pub v_loss: f32, pub entropy: f32, pub kl: f32, pub clipfrac: f32 }
+pub struct PpoStats { pub sps: f64, pub uptime_ms: f64, pub ep_return: f32, pub v_loss: f32, pub entropy: f32, pub kl: f32, pub clipfrac: f32, pub eval_hold: f32, pub eval_rand: f32, pub eval_heur: f32, pub eval_ppo: f32 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usize, lr: f32, out: *mut PpoStats) {
@@ -167,5 +167,33 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
     }
   }
   let dt = t0.elapsed().as_secs_f64(); let tot = (n_envs * horizon * epochs) as f64;
-  unsafe { *out = PpoStats { sps: tot / dt, uptime_ms: dt * 1000.0, ep_return: if ret_cnt > 0 { ret_sum / (ret_cnt as f32) } else { 0.0 }, v_loss: last_vloss, entropy: last_ent, kl: last_kl, clipfrac: last_cf }; }
+  let mut eval_mode = |mode: u8| -> f32 {
+    let mut es: u64 = 99999;
+    let (mut eo, mut ea, mut er, mut et) = (vec![0.0_f32; n_envs*6], vec![0_i32; n_envs], vec![0.0_f32; n_envs], vec![0_u8; n_envs]);
+    let mut ev = SimmraVec { n_envs, seed: 99999, obs: eo.as_mut_ptr(), actions: ea.as_ptr(), rewards: er.as_mut_ptr(), terminals: et.as_mut_ptr() };
+    unsafe { c_reset(&mut ev); }
+    let mut acc = 0.0_f32;
+    for _ in 0..256 {
+      for i in 0..n_envs {
+        let ob = &eo[i*6..i*6+6];
+        ea[i] = match mode {
+          0 => 0,
+          1 => ((rng(&mut es) * 5.0) as i32).min(4),
+          2 => if ob[0] > 4.6 { 1 } else if ob[1] < 0.55 { 2 } else if ob[2] < 0.85 { 3 } else if ob[3] < 0.85 { 4 } else { 0 },
+          _ => {
+            let mut h = [0.0_f32; 32];
+            for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += ob[k] * w1[k*32+j]; } h[j] = s.tanh(); }
+            let (mut best_a, mut best_s) = (0_i32, -1e9_f32);
+            for a in 0..5 { let mut s = bpi[a]; for j in 0..32 { s += h[j] * wpi[j*5+a]; } if s > best_s { best_s = s; best_a = a as i32; } }
+            best_a
+          }
+        };
+      }
+      unsafe { c_step(&mut ev); }
+      acc += er.iter().sum::<f32>() / (n_envs as f32);
+    }
+    acc / 256.0
+  };
+  let (eh, ernd, eheur, eppo) = (eval_mode(0), eval_mode(1), eval_mode(2), eval_mode(3));
+  unsafe { *out = PpoStats { sps: tot / dt, uptime_ms: dt * 1000.0, ep_return: if ret_cnt > 0 { ret_sum / (ret_cnt as f32) } else { 0.0 }, v_loss: last_vloss, entropy: last_ent, kl: last_kl, clipfrac: last_cf, eval_hold: eh, eval_rand: ernd, eval_heur: eheur, eval_ppo: eppo }; }
 }
