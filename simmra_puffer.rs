@@ -41,6 +41,9 @@ pub unsafe extern "C" fn c_step(env: *mut SimmraVec) {
   }
 }
 
+#[inline]
+fn norm_obs(ob: &[f32]) -> [f32; 6] { [(ob[0]-4.0)*0.7, (ob[1]-0.7)*3.0, (ob[2]-0.85)*4.0, (ob[3]-0.85)*4.0, ob[4]-1.0, ob[5]*2.0-1.0] }
+
 #[repr(C)]
 pub struct PpoStats { pub sps: f64, pub uptime_ms: f64, pub ep_return: f32, pub v_loss: f32, pub entropy: f32, pub kl: f32, pub clipfrac: f32, pub eval_hold: f32, pub eval_rand: f32, pub eval_heur: f32, pub eval_ppo: f32 }
 
@@ -76,7 +79,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
         let idx = t * n_envs + i; let ob = &obs[i*6..i*6+6];
         b_obs[idx*6..idx*6+6].copy_from_slice(ob);
         let mut h = [0.0_f32; 32];
-        for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += ob[k] * w1[k*32+j]; } h[j] = s.tanh(); }
+        for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += norm_obs(ob)[k] * w1[k*32+j]; } h[j] = s.tanh(); }
         let (mut lg, mut mx) = ([0.0_f32; 5], -1e9_f32);
         for a in 0..5 { let mut s = bpi[a]; for j in 0..32 { s += h[j] * wpi[j*5+a]; } lg[a] = s; if s > mx { mx = s; } }
         let (mut pr, mut ps) = ([0.0_f32; 5], 0.0_f32);
@@ -94,7 +97,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
     }
     for i in 0..n_envs {
       let ob = &obs[i*6..i*6+6]; let mut h = [0.0_f32; 32];
-      for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += ob[k] * w1[k*32+j]; } h[j] = s.tanh(); }
+      for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += norm_obs(ob)[k] * w1[k*32+j]; } h[j] = s.tanh(); }
       let mut nv = bv; for j in 0..32 { nv += h[j] * wv[j]; }
       let mut gae = 0.0_f32;
       for t in (0..horizon).rev() {
@@ -121,7 +124,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
             for idx in lo..hi {
               let ob = &b_obs[idx*6..idx*6+6]; let a_sel = b_act[idx]; let na = (adv[idx] - mean_a) / std_a;
               let mut h = [0.0_f32; 32];
-              for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += ob[k] * w1[k*32+j]; } h[j] = s.tanh(); }
+              for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += norm_obs(ob)[k] * w1[k*32+j]; } h[j] = s.tanh(); }
               let (mut lg, mut mx) = ([0.0_f32; 5], -1e9_f32);
               for a in 0..5 { let mut s = bpi[a]; for j in 0..32 { s += h[j] * wpi[j*5+a]; } lg[a] = s; if s > mx { mx = s; } }
               let (mut pr, mut ps) = ([0.0_f32; 5], 0.0_f32);
@@ -141,7 +144,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
                 gwv[j] += h[j] * dv; let mut dh = dv * wv[j];
                 for a in 0..5 { gwpi[j*5+a] += h[j] * dlg[a]; dh += dlg[a] * wpi[j*5+a]; }
                 let dtanh = dh * (1.0 - h[j]*h[j]); gb1[j] += dtanh;
-                for k in 0..6 { gw1[k*32+j] += ob[k] * dtanh; }
+                for k in 0..6 { gw1[k*32+j] += norm_obs(ob)[k] * dtanh; }
               }
             }
             (gw1, gb1, gwpi, gbpi, gwv, gbv, vl_s, ent_s, kl_s, cf_s)
@@ -167,7 +170,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
     }
   }
   let dt = t0.elapsed().as_secs_f64(); let tot = (n_envs * horizon * epochs) as f64;
-  let mut eval_mode = |mode: u8| -> f32 {
+  let eval_mode = |mode: u8| -> f32 {
     let mut es: u64 = 99999;
     let (mut eo, mut ea, mut er, mut et) = (vec![0.0_f32; n_envs*6], vec![0_i32; n_envs], vec![0.0_f32; n_envs], vec![0_u8; n_envs]);
     let mut ev = SimmraVec { n_envs, seed: 99999, obs: eo.as_mut_ptr(), actions: ea.as_ptr(), rewards: er.as_mut_ptr(), terminals: et.as_mut_ptr() };
@@ -182,7 +185,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
           2 => if ob[0] > 4.6 { 1 } else if ob[1] < 0.55 { 2 } else if ob[2] < 0.85 { 3 } else if ob[3] < 0.85 { 4 } else { 0 },
           _ => {
             let mut h = [0.0_f32; 32];
-            for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += ob[k] * w1[k*32+j]; } h[j] = s.tanh(); }
+            for j in 0..32 { let mut s = b1[j]; for k in 0..6 { s += norm_obs(ob)[k] * w1[k*32+j]; } h[j] = s.tanh(); }
             let (mut best_a, mut best_s) = (0_i32, -1e9_f32);
             for a in 0..5 { let mut s = bpi[a]; for j in 0..32 { s += h[j] * wpi[j*5+a]; } if s > best_s { best_s = s; best_a = a as i32; } }
             best_a
