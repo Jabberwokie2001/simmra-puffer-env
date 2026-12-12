@@ -27,7 +27,6 @@ Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external M
 `multi_seed_bench.py` trains `10` independent policies (`train_seeds 2026..2035`) and evaluates each over `256` steps x `4,096` envs on unseen `eval_seeds 99990..99999` (plus exact 2D slab segment-AABB collision regression check):
 
 | Policy | Median (P50) | IQR (P75-P25) | CVaR Worst-20% | Mean +- Std |
-
 | :--- | :---: | :---: | :---: | :---: |
 | **Hold (No-Op)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
 | **Random Policy** | `0.8944` | `0.0001` | `0.8943` | `0.8944 +- 0.0001` |
