@@ -1,4 +1,4 @@
-import csv, ctypes, hashlib, json, subprocess
+import csv, ctypes, struct, hashlib, json, subprocess
 from pathlib import Path
 import numpy as np
 from simmra_puffer_env import SimmraPufferEnv, load_simmra_lib
@@ -39,7 +39,16 @@ def verify_crn_and_contracts():
     assert np.allclose(oa, obig[:64], atol=1e-6)
     bx = np.array([0.0,0.0,0.0,1.0,1.0,1.0], np.float32)
     assert lib.c_emit_multi_prism_stl(bx.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), 1, np.zeros(100, np.uint8).ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)), 100) == 0
-    assert lib.c_emit_multi_prism_stl(bx.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), 1, np.zeros(684, np.uint8).ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)), 684) == 684
+    ok_buf = np.zeros(684, np.uint8)
+    assert lib.c_emit_multi_prism_stl(bx.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), 1, ok_buf.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)), 684) == 684
+    raw = bytes(ok_buf); edges = {}
+    for ti in range(12):
+        vals = struct.unpack('<12f', raw[84 + ti*50 : 84 + ti*50 + 48])
+        n_d = np.array(vals[0:3]); v0, v1, v2 = np.array(vals[3:6]), np.array(vals[6:9]), np.array(vals[9:12])
+        assert float(np.dot(np.cross(v1 - v0, v2 - v0), n_d)) > 0.0
+        tri = [tuple(np.round(v, 5)) for v in (v0, v1, v2)]
+        for a, b in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])): edges[(a, b)] = edges.get((a, b), 0) + 1
+    assert len(edges) == 36 and all(v == 1 and (b, a) in edges for (a, b), v in edges.items())
 def _eval_seed(es, mode, w=None, n=4096, steps=256):
     te = SimmraPufferEnv(num_envs=n, seed=es); o, _ = te.reset(); rng = np.random.default_rng(es + 1000); r_sum, terms = 0.0, 0
     if w is not None: W1, b1, Wpi, bpi = np.asarray(w['W1'], np.float32), np.asarray(w['b1'], np.float32), np.asarray(w['Wpi'], np.float32), np.asarray(w['bpi'], np.float32)

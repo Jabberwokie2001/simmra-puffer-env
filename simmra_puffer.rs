@@ -69,7 +69,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
                 for a in 0..5 { let mut s = bpi[a]; for j in 0..32 { s += h[j] * wpi[j*5+a]; } lg[a] = s; if s > mx { mx = s; } }
                 let (mut pr, mut ps) = ([0.0_f32; 5], 0.0_f32);
                 for a in 0..5 { pr[a] = (lg[a] - mx).exp(); ps += pr[a]; }
-                let u = rng(&mut sv.seed) * ps; let (mut cdf, mut chosen) = (0.0_f32, 4_usize);
+                let u = rng(&mut pol_rng) * ps; let (mut cdf, mut chosen) = (0.0_f32, 4_usize);
                 for a in 0..5 { cdf += pr[a]; if u <= cdf { chosen = a; break; } }
                 act[i] = chosen as i32; b_act[idx] = chosen; b_lp[idx] = (pr[chosen] / ps + 1e-8).ln();
                 let mut v = bv; for j in 0..32 { v += h[j] * wv[j]; } b_val[idx] = v;
@@ -214,6 +214,6 @@ pub unsafe extern "C" fn c_filter_nav_segments(
     out[..80].fill(0); out[..24].copy_from_slice(b"SIMMRA_RUST_BARE_STL_V1 "); out[80..84].copy_from_slice(&(total_tris as u32).to_le_bytes());
     let mut off = 84usize;
     let mut push_tri = |n: [f32; 3], v0: [f32; 3], v1: [f32; 3], v2: [f32; 3]| { for vec in [n, v0, v1, v2] { for c in vec { out[off..off+4].copy_from_slice(&c.to_le_bytes()); off += 4; } } out[off..off+2].fill(0); off += 2; };
-    for i in 0..n_boxes { let (x0, y0, z0, x1, y1, z1) = (b[i*6], b[i*6+1], b[i*6+2], b[i*6+3], b[i*6+4], b[i*6+5]); for (n, v) in [([0.0,0.0,-1.0],[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]]),([0.0,0.0,1.0],[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]]),([0.0,-1.0,0.0],[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]]),([0.0,1.0,0.0],[[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]]),([-1.0,0.0,0.0],[[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]]),([1.0,0.0,0.0],[[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1]])] { push_tri(n, v[0], v[1], v[2]); push_tri(n, v[0], v[2], v[3]); } }
+    for i in 0..n_boxes { let (x0, y0, z0, x1, y1, z1) = (b[i*6], b[i*6+1], b[i*6+2], b[i*6+3], b[i*6+4], b[i*6+5]); for (n, v) in [([0.0,0.0,-1.0],[[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[x1,y0,z0]]),([0.0,0.0,1.0],[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]]),([0.0,-1.0,0.0],[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]]),([0.0,1.0,0.0],[[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]]),([-1.0,0.0,0.0],[[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]]),([1.0,0.0,0.0],[[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1]])] { push_tri(n, v[0], v[1], v[2]); push_tri(n, v[0], v[2], v[3]); } }
     total_bytes
 }

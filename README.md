@@ -3,7 +3,7 @@
 A standalone Rust + Python vectorized RL environment modeling coupled flood-surge response, 48V microgrid dispatch, hospital backup reserve margins, and transit bridge availability for coupled civil-infrastructure policy experimentation.
 
 ## Scope & Physical Model Disclosure
-This repository is a **high-throughput computational research prototype** designed for fast multi-agent / RL policy experimentation, not a spatially distributed hydraulic engineering solver:
+This repository is a **high-throughput RL sandbox and PPO infrastructure testbed** designed for fast multi-agent / RL policy experimentation, not a spatially distributed hydraulic engineering solver:
 - **Hydrology (`c_step`):** Lumped 1D mass-continuity scalar water-level surrogate (`dh/dt = (Q_in - Q_manning - Q_barrier) / A`, `dt = 300s`, basin area `A = 2.4e6 m^2`, Manning `n = 0.032`, `S0 = 0.0004`), rather than a 1D/2D spatial Saint-Venant PDE solver.
 - **Coupled Subsystems:** 48V microgrid battery state-of-charge (`2400 Wh` capacity), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup autonomy countdown.
 - **Execution & Parallelism:** Inner `c_step` physics loop runs zero-heap-allocation in the single-core inline loop over contiguous C-ABI buffers (single-core auto-vectorization hints via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.

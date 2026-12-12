@@ -87,7 +87,7 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 120, hid: i
         b_adv = adv.reshape(-1); b_adv = (b_adv - b_adv.mean()) / (b_adv.std() + 1e-8)
         N = b_obs.shape[0]; rows = np.arange(N)
 
-        for _ in range(4):
+        for sub in range(4):
             h = np.tanh(b_obs @ W1 + b1)
             logits = h @ Wpi + bpi; logits -= logits.max(axis=1, keepdims=True)
             probs = np.exp(logits); probs /= probs.sum(axis=1, keepdims=True)
@@ -102,7 +102,7 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 120, hid: i
             d_v = 0.5 * (v_pred - ret)[:, None] / N
             gWpi = h.T @ d_logits; gbpi = d_logits.sum(axis=0); gWv = h.T @ d_v; gbv = d_v.sum(axis=0)
             dh = (d_logits @ Wpi.T + d_v @ Wv.T) * (1.0 - h * h); gW1 = b_obs.T @ dh; gb1 = dh.sum(axis=0)
-            step_n = ep * 4
+            step_n = (ep - 1) * 4 + sub + 1
             for idx, (pr, gr) in enumerate(zip(params, [gW1, gb1, gWpi, gbpi, gWv, gbv])):
                 m_adam[idx] = 0.9 * m_adam[idx] + 0.1 * gr; v_adam[idx] = 0.999 * v_adam[idx] + 0.001 * (gr * gr)
                 pr -= lr * (m_adam[idx] / (1.0 - 0.9 ** step_n)) / (np.sqrt(v_adam[idx] / (1.0 - 0.999 ** step_n)) + 1e-8)
