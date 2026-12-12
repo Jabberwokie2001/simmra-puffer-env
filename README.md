@@ -10,7 +10,7 @@ This repository is a **high-throughput computational research prototype** design
 
 ## Acknowledgements
 - **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Modeled on PufferLib's flat-buffer Ocean C-ABI design (`c_reset` / `c_step` over contiguous observations, actions, rewards, and terminals arrays).
-- **Open Civic Data:** Thresholds parameterized from ECCC hydrometric gauges (`02KF005` / `02LA004`) and Ottawa bridge elevation cutoffs.
+- **Open Civic Data:** Thresholds inspired by ECCC hydrometric gauges (`02KF005` / `02LA004`) and Ottawa bridge elevation cutoffs.
 
 ## Quickstart & Verified CPU Benchmarks
 ```bash
@@ -19,9 +19,9 @@ python multi_seed_bench.py
 ```
 
 Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external ML frameworks):
-- **Vectorized Physics Step (`4,096` envs, `8.19M` steps):** `56.37M` steps/sec (`145.3 ms`, zero-thread-spawn inline path)
-- **Native Rust 4-Epoch PPO (`422` params, `3.15M` steps):** `1.52M` steps/sec (`2069.5 ms`)
-- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3.15M` steps):** `524,312` steps/sec (using pre-reset `terminal_observation` shaping) (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward).
+- **Vectorized Physics Step:** `55.51M` steps/sec (`4,096` inline) | `35.83M` steps/sec (`32,768` multi-core) | `92.44M` steps/sec (`65,536` multi-core)
+- **Native Rust 4-Epoch PPO (`422` params, `3.15M` steps):** `1.47M` steps/sec (`2135.4 ms`, `ep_return=64.6099`)
+- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3.15M` steps):** `485,057` steps/sec (using pre-reset `terminal_observation` shaping) (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward).
 
 ## True 10-Seed Evaluation (`seeds 99990..99999`, `104.86M` PPO eval steps (`10x10` crossed))
 `multi_seed_bench.py` trains `10` independent policies (`train_seeds 2026..2035`) and evaluates each over `256` steps x `4,096` envs on unseen `eval_seeds 99990..99999` (plus exact 2D slab segment-AABB collision regression check):
