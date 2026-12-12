@@ -1,4 +1,4 @@
-# SIMMRA Civil-Resilience Environment (`simmra_puffer_env`)
+﻿# SIMMRA Civil-Resilience Environment (`simmra_puffer_env`)
 
 A standalone Rust + Python vectorized RL environment modeling coupled flood-surge response, 48V microgrid dispatch, hospital backup reserve margins, and transit bridge availability under IGIA (Inter-Generational Infrastructure Architecture) constraints.
 
@@ -6,10 +6,10 @@ A standalone Rust + Python vectorized RL environment modeling coupled flood-surg
 This repository is a **high-throughput computational research prototype** designed for fast multi-agent / RL policy experimentation, not a spatially distributed hydraulic engineering solver:
 - **Hydrology (`c_step`):** Lumped 1D mass-continuity scalar water-level surrogate (`dh/dt = (Q_in - Q_manning - Q_barrier) / A`, `dt = 300s`, basin area `A = 2.4e6 m^2`, Manning `n = 0.032`, `S0 = 0.0004`), rather than a 1D/2D spatial Saint-Venant PDE solver.
 - **Coupled Subsystems:** 48V microgrid battery state-of-charge (`2400 Wh` capacity), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup autonomy countdown.
-- **Execution & Parallelism:** Inner `c_step` physics loop runs zero-allocation over contiguous C-ABI buffers (single-core SIMD via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.
+- **Execution & Parallelism:** Inner `c_step` physics loop runs zero-heap-allocation in the single-core inline loop over contiguous C-ABI buffers (single-core SIMD via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.
 
 ## Acknowledgements
-- **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Built on PufferLib's flat-buffer Ocean C-ABI design (`c_reset` / `c_step` over contiguous observations, actions, rewards, and terminals arrays).
+- **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Modeled on PufferLib's flat-buffer Ocean C-ABI design (`c_reset` / `c_step` over contiguous observations, actions, rewards, and terminals arrays).
 - **Open Civic Data:** Thresholds parameterized from ECCC hydrometric gauges (`02KF005` / `02LA004`) and Ottawa bridge elevation cutoffs.
 
 ## Quickstart & Verified CPU Benchmarks
@@ -37,3 +37,4 @@ Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external M
 ## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
 - `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).
 - `c_emit_multi_prism_stl`: Watertight binary STL procedural mesh exporter (`12` triangles / `600` bytes per prism).
+

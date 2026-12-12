@@ -186,7 +186,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
                             let dlp = if clip { 0.0 } else { -ratio * na * inv_n };
                             let mut ent = 0.0_f32; for a in 0..5 { ent -= pr[a] * (pr[a] + 1e-8).ln(); }
                             let mut dlg = [0.0_f32; 5];
-                            for a in 0..5 { let ind = if a == a_sel { 1.0 } else { 0.0 }; dlg[a] = (pr[a] - ind) * dlp + 0.01 * pr[a] * ((pr[a] + 1e-8).ln() + ent) * inv_n; }
+                            for a in 0..5 { let ind = if a == a_sel { 1.0 } else { 0.0 }; dlg[a] = (ind - pr[a]) * dlp + 0.01 * pr[a] * ((pr[a] + 1e-8).ln() + ent) * inv_n; }
                             let mut vp = bv; for j in 0..32 { vp += h[j] * wv[j]; }
                             let dv = 0.5 * (vp - ret[idx]) * inv_n;
                             vl_s += 0.5 * (vp - ret[idx]) * (vp - ret[idx]); ent_s += ent; kl_s += b_lp[idx] - nlp; if (ratio - 1.0).abs() > 0.2 { cf_s += 1.0; }

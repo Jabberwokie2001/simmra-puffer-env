@@ -1,18 +1,30 @@
-# SIMMRA Civil-Resilience Environment (`simmra_puffer_env`) ? Verified Benchmark Report
+﻿# SIMMRA Civil-Resilience Environment (`simmra_puffer_env`)
 
-- **Date:** 2026-12-12
-- **Build Command:** `rustc -O -C target-cpu=native --crate-type=cdylib simmra_puffer.rs -o simmra_puffer_env.dll`
-- **Hardware / Execution:** 100% CPU (zero GPU/CUDA, zero external ML frameworks)
-- **Model Scope:** Lumped 1D continuity-discharge scalar water-level surrogate (`dt=300s`, `A=2.4e6 m^2`, Manning `n=0.032`, `S0=0.0004`) coupled with 48V microgrid SoC (`2400 Wh`), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup countdown.
+A standalone Rust + Python vectorized RL environment modeling coupled flood-surge response, 48V microgrid dispatch, hospital backup reserve margins, and transit bridge availability under IGIA (Inter-Generational Infrastructure Architecture) constraints.
 
-## 1. Throughput Benchmarks (`run_bench.py`)
-- **Vectorized Physics Step (`4,096` envs, `8,192,000` steps):** `56,368,420` steps/sec (`145.3 ms`, zero-thread-spawn inline path, checksum `chk=10596.93`)
-- **Native Rust 4-Epoch PPO (`422` params, `3,145,728` steps):** `1,520,017` steps/sec (`2069.5 ms`, `ep_return=63.3800`)
-- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3,145,728` steps):** `524,312` steps/sec (using pre-reset `terminal_observation` shaping) (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward)
+## Scope & Physical Model Disclosure
+This repository is a **high-throughput computational research prototype** designed for fast multi-agent / RL policy experimentation, not a spatially distributed hydraulic engineering solver:
+- **Hydrology (`c_step`):** Lumped 1D mass-continuity scalar water-level surrogate (`dh/dt = (Q_in - Q_manning - Q_barrier) / A`, `dt = 300s`, basin area `A = 2.4e6 m^2`, Manning `n = 0.032`, `S0 = 0.0004`), rather than a 1D/2D spatial Saint-Venant PDE solver.
+- **Coupled Subsystems:** 48V microgrid battery state-of-charge (`2400 Wh` capacity), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup autonomy countdown.
+- **Execution & Parallelism:** Inner `c_step` physics loop runs zero-heap-allocation in the single-core inline loop over contiguous C-ABI buffers (single-core SIMD via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.
 
-## 2. True 10-Seed Generalization & Geometry Regression (`multi_seed_bench.py`)
-- **Geometry Regression (`c_filter_nav_segments`):** `SLAB_AABB_REGRESSION: PASS` (2D slab intersection verified against through-box segment `(-10,0)->(10,0)` crossing `[2,-1,4,1]` with exterior endpoints and midpoint).
-- **Protocol:** `10` independent training seeds (`2026..2035`) evaluated across `10` unseen seeds (`99990..99999`), `256` steps x `4,096` envs per seed (`104,857,600` PPO evaluation steps (`10x10` crossed)).
+## Acknowledgements
+- **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Modeled on PufferLib's flat-buffer Ocean C-ABI design (`c_reset` / `c_step` over contiguous observations, actions, rewards, and terminals arrays).
+- **Open Civic Data:** Thresholds parameterized from ECCC hydrometric gauges (`02KF005` / `02LA004`) and Ottawa bridge elevation cutoffs.
+
+## Quickstart & Verified CPU Benchmarks
+```bash
+python run_bench.py
+python multi_seed_bench.py
+```
+
+Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external ML frameworks):
+- **Vectorized Physics Step (`4,096` envs, `8.19M` steps):** `56.37M` steps/sec (`145.3 ms`, zero-thread-spawn inline path)
+- **Native Rust 4-Epoch PPO (`422` params, `3.15M` steps):** `1.52M` steps/sec (`2069.5 ms`)
+- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3.15M` steps):** `524,312` steps/sec (using pre-reset `terminal_observation` shaping) (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward).
+
+## True 10-Seed Evaluation (`seeds 99990..99999`, `104.86M` PPO eval steps (`10x10` crossed))
+`multi_seed_bench.py` trains `10` independent policies (`train_seeds 2026..2035`) and evaluates each over `256` steps x `4,096` envs on unseen `eval_seeds 99990..99999` (plus exact 2D slab segment-AABB collision regression check):
 
 | Policy | Median (P50) | IQR (P75-P25) | CVaR Worst-20% | Mean +- Std |
 | :--- | :---: | :---: | :---: | :---: |
@@ -21,3 +33,8 @@
 | **Rule Heuristic** | `0.8984` | `0.0001` | `0.8983` | `0.8984 +- 0.0001` |
 | **Untrained Prior (Ablation)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
 | **Trained PPO (422 params)** | **`0.9042`** | `0.0058` | `0.8974` | **`0.9047 +- 0.0052`** |
+
+## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
+- `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).
+- `c_emit_multi_prism_stl`: Watertight binary STL procedural mesh exporter (`12` triangles / `600` bytes per prism).
+

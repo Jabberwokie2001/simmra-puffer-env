@@ -27,7 +27,7 @@ def load_simmra_lib(force_rebuild: bool = False) -> ctypes.CDLL:
     here = pathlib.Path(__file__).resolve().parent
     ext = ".dll" if os.name == "nt" else ".so"
     src_p = here / "simmra_puffer.rs"
-    lib_p = here / ("simmra_puffer_env" + ext)
+    lib_p = here / ("libsimmra_kernel" + ext)
     stale = (not lib_p.exists()) or (src_p.exists() and src_p.stat().st_mtime > lib_p.stat().st_mtime)
     if force_rebuild or stale:
         rustc = shutil.which("rustc") or str(pathlib.Path.home() / ".cargo" / "bin" / ("rustc.exe" if os.name == "nt" else "rustc"))
