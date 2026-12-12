@@ -31,8 +31,10 @@ Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external M
 | **Hold (No-Op)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
 | **Random Policy** | `0.8944` | `0.0001` | `0.8943` | `0.8944 +- 0.0001` |
 | **Rule Heuristic** | `0.8984` | `0.0001` | `0.8983` | `0.8984 +- 0.0001` |
-| **Untrained Prior (Ablation)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
-| **Trained PPO (422 params)** | **`0.9042`** | `0.0058` | `0.8974` | **`0.9047 +- 0.0052`** |
+| **Threshold (`>4.75m`)** | `0.9170` | `0.0001` | `0.9169` | `0.9170 +- 0.0000` |
+| **Untrained Prior** | `0.8952` | `0.0244` | `0.8656` | `0.8925 +- 0.0186` |
+| **Trained PPO (422p)** | **`0.9135`** | `0.0154` | `0.9122` | **`0.9186 +- 0.0077`** |
+| **Delta (`PPO - Thr475`)** | `-0.0035` | `0.0154` | `-0.0048` | **`+0.0016 +- 0.0077`** |
 
 ## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
 - `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).
