@@ -66,12 +66,12 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: in
             probs = np.exp(logits); probs /= probs.sum(axis=1, keepdims=True)
             cdf = np.cumsum(probs, axis=1)
             u = rng.random((num_envs, 1), dtype=np.float32)
-            acts = (u > cdf).sum(axis=1).astype(np.int32)
+            acts = np.clip((u > cdf).sum(axis=1), 0, 4).astype(np.int32)
             act_b[t] = acts
             logp_b[t] = np.log(probs[idx_n, acts] + 1e-8)
             val_b[t] = (h @ Wv + bv).ravel()
-            obs, r_raw, d, _, _ = env.step(acts)
-            rew_b[t] = _cib_coupled_reward(r_raw, obs, cib_weight)
+            obs, r_raw, d, _, info = env.step(acts)
+            rew_b[t] = _cib_coupled_reward(r_raw, info["terminal_observation"], cib_weight)
             done_b[t] = d
 
         next_v = (np.tanh(_featurize(obs) @ W1 + b1) @ Wv + bv).ravel()

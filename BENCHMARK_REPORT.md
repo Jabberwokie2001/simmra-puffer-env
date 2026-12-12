@@ -6,9 +6,9 @@
 - **Model Scope:** Lumped 1D continuity-discharge scalar water-level surrogate (`dt=300s`, `A=2.4e6 m^2`, Manning `n=0.032`, `S0=0.0004`) coupled with 48V microgrid SoC (`2400 Wh`), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup countdown.
 
 ## 1. Throughput Benchmarks (`run_bench.py`)
-- **Vectorized Physics Step (`4,096` envs, `8,192,000` steps):** `25,685,436` steps/sec (`318.9 ms`, checksum `chk=10596.93`)
-- **Native Rust 4-Epoch PPO (`422` params, `3,145,728` steps):** `1,316,350` steps/sec (`2389.7 ms`, `ep_return=63.3800`)
-- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3,145,728` steps):** `508,774` steps/sec (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward)
+- **Vectorized Physics Step (`4,096` envs, `8,192,000` steps):** `56,368,420` steps/sec (`145.3 ms`, zero-thread-spawn inline path, checksum `chk=10596.93`)
+- **Native Rust 4-Epoch PPO (`422` params, `3,145,728` steps):** `1,520,017` steps/sec (`2069.5 ms`, `ep_return=63.3800`)
+- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3,145,728` steps):** `524,312` steps/sec (using pre-reset `terminal_observation` shaping) (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward)
 
 ## 2. True 10-Seed Generalization & Geometry Regression (`multi_seed_bench.py`)
 - **Geometry Regression (`c_filter_nav_segments`):** `SLAB_AABB_REGRESSION: PASS` (2D slab intersection verified against through-box segment `(-10,0)->(10,0)` crossing `[2,-1,4,1]` with exterior endpoints and midpoint).

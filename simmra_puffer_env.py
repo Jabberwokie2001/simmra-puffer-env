@@ -6,6 +6,7 @@ class SimmraVec(ctypes.Structure):
         ("n_envs", ctypes.c_size_t),
         ("seed", ctypes.c_uint64),
         ("obs", ctypes.POINTER(ctypes.c_float)),
+        ("term_obs", ctypes.POINTER(ctypes.c_float)),
         ("actions", ctypes.POINTER(ctypes.c_int32)),
         ("rewards", ctypes.POINTER(ctypes.c_float)),
         ("terminals", ctypes.POINTER(ctypes.c_uint8)),
@@ -49,6 +50,7 @@ class SimmraPufferEnv:
         self.num_envs = int(num_envs)
         self.lib = load_simmra_lib()
         self.obs = np.zeros((self.num_envs, 6), dtype=np.float32)
+        self.term_obs = np.zeros((self.num_envs, 6), dtype=np.float32)
         self.actions = np.zeros(self.num_envs, dtype=np.int32)
         self.rewards = np.zeros(self.num_envs, dtype=np.float32)
         self.terminals = np.zeros(self.num_envs, dtype=np.uint8)
@@ -56,6 +58,7 @@ class SimmraPufferEnv:
             n_envs=self.num_envs,
             seed=ctypes.c_uint64(seed),
             obs=self.obs.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            term_obs=self.term_obs.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             actions=self.actions.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
             rewards=self.rewards.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             terminals=self.terminals.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)),
@@ -68,4 +71,4 @@ class SimmraPufferEnv:
     def step(self, actions: np.ndarray):
         np.copyto(self.actions, np.asarray(actions, dtype=np.int32))
         self.lib.c_step(ctypes.byref(self.vec))
-        return self.obs, self.rewards, self.terminals, np.zeros(self.num_envs, dtype=np.uint8), {}
+        return self.obs, self.rewards, self.terminals, np.zeros(self.num_envs, dtype=np.uint8), {"terminal_observation": self.term_obs}
