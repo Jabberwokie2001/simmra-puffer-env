@@ -51,6 +51,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
     let mut act = vec![0_i32; n_envs];
     let mut rew = vec![0.0_f32; n_envs];
     let mut term = vec![0_u8; n_envs];
+    let mut pol_rng: u64 = 0x9E3779B97F4A7C15;
     let mut sv = SimmraVec { n_envs, seed, step: 0, obs: obs.as_mut_ptr(), term_obs: tobs.as_mut_ptr(), actions: act.as_ptr(), rewards: rew.as_mut_ptr(), terminals: term.as_mut_ptr() };
     unsafe { c_reset(&mut sv); }
 

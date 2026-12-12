@@ -34,8 +34,8 @@ Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external M
 | **Threshold (>4.75m)** | `0.9170` | `0.0000` | `0.9170` | `0.9170 +- 0.0000` |
 | **Tuned Rule (time+SoC)** | `0.9408` | `0.0000` | `0.9408` | `0.9408 +- 0.0000` |
 | **Untrained Prior** | `0.8708` | `0.0213` | `0.8592` | `0.8762 +- 0.0159` |
-| **Trained PPO (422p)** | `0.9270` | `0.0039` | `0.9247` | `0.9272 +- 0.0021` |
-| **Delta (PPO - Tuned)** | `-0.0139` | `0.0038` | `-0.0161` | `-0.0137 +- 0.0021` |
+| **Trained PPO (422p)** | `0.9274` | `0.0036` | `0.9247` | `0.9271 +- 0.0018` |
+| **Delta (PPO - Tuned)** | `-0.0135` | `0.0035` | `-0.0162` | `-0.0137 +- 0.0018` |
 
 ## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
 - `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).

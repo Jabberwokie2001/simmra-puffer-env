@@ -1,5 +1,5 @@
 {
-  "commit_sha": "9a8e1bc651341ae5881cd9eb6e651e6c69fc27d3",
+  "commit_sha": "bc14ed756af0e469e11493c1ede297f1c157c4f9",
   "train_seeds": [
     2026,
     2027,
@@ -68,18 +68,18 @@
       "std": 0.0159
     },
     "TrainedPPO": {
-      "p50": 0.927,
-      "iqr": 0.0039,
+      "p50": 0.9274,
+      "iqr": 0.0036,
       "cvar_worst20": 0.9247,
-      "mean": 0.9272,
-      "std": 0.0021
+      "mean": 0.9271,
+      "std": 0.0018
     },
     "Delta_PPO_vs_Tuned": {
-      "p50": -0.0139,
-      "iqr": 0.0038,
-      "cvar_worst20": -0.0161,
+      "p50": -0.0135,
+      "iqr": 0.0035,
+      "cvar_worst20": -0.0162,
       "mean": -0.0137,
-      "std": 0.0021
+      "std": 0.0018
     }
   }
 }
