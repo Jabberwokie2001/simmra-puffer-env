@@ -1,29 +1,13 @@
 // CE-751P | SIMMRA Civil-Resilience Surrogate Kernel (Lumped 1D Continuity-Discharge + 48V Wh Balance)
 use std::slice;
-#[repr(C)]
-pub struct SimmraVec {
-    pub n_envs: usize,
-    pub seed: u64,
-    pub obs: *mut f32,
-    pub term_obs: *mut f32,
-    pub actions: *const i32,
-    pub rewards: *mut f32,
-    pub terminals: *mut u8,
-}
-
-#[inline]
-fn rng(s: &mut u64) -> f32 {
-    let mut x = *s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; *s = x;
-    ((x >> 11) as f32) * (1.0 / 9007199254740992.0)
-}
-
-#[inline]
-fn step_chunk(o_ch: &mut [f32], to_ch: &mut [f32], a_ch: &[i32], r_ch: &mut [f32], t_ch: &mut [u8], s: &mut u64) {
+#[repr(C)] pub struct SimmraVec { pub n_envs: usize, pub seed: u64, pub step: u64, pub obs: *mut f32, pub term_obs: *mut f32, pub actions: *const i32, pub rewards: *mut f32, pub terminals: *mut u8 }
+#[inline] fn rng(s: &mut u64) -> f32 { let mut x = *s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; *s = x; ((x >> 11) as f32) * (1.0 / 9007199254740992.0) }
+#[inline] fn crng(seed: u64, step: u64, env_id: usize, chan: u64) -> f32 { let mut z = seed.wrapping_add(step.wrapping_mul(0x9E3779B97F4A7C15)).wrapping_add((env_id as u64).wrapping_mul(0xBF58476D1CE4E5B9)).wrapping_add(chan.wrapping_mul(0x94D049BB133111EB)); z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9); z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB); z ^= z >> 31; ((z >> 11) as f32) * (1.0 / 9007199254740992.0) }
+#[inline] fn step_chunk(o_ch: &mut [f32], to_ch: &mut [f32], a_ch: &[i32], r_ch: &mut [f32], t_ch: &mut [u8], base_seed: u64, step_id: u64, env_offset: usize) {
     let (dt, area, manning_inv, s0_sqrt) = (300.0_f32, 2_400_000.0_f32, 1.0_f32 / 0.032_f32, 0.02_f32);
     for i in 0..a_ch.len() {
-        let b = i * 6;
-        let h = o_ch[b];
-        let q_in = 850.0 + 1450.0 * rng(s);
+        let gid = env_offset + i; let b = i * 6; let h = o_ch[b];
+        let q_in = 850.0 + 1450.0 * crng(base_seed, step_id, gid, 0);
         let q_manning = manning_inv * (180.0 * h) * h.powf(0.6667) * s0_sqrt;
         let q_barrier = if a_ch[i] == 1 { 420.0 } else { 0.0 };
         o_ch[b] = (h + ((q_in - q_manning - q_barrier) * dt) / area).clamp(1.80, 6.50);
@@ -39,62 +23,12 @@ fn step_chunk(o_ch: &mut [f32], to_ch: &mut [f32], a_ch: &[i32], r_ch: &mut [f32
         let u_cost = if a_ch[i] > 0 { 0.05 } else { 0.0 };
         r_ch[i] = 0.40 * o_ch[b+3] + 0.35 * o_ch[b+2] + 0.25 * o_ch[b+1] - u_cost;
         to_ch[b..b+6].copy_from_slice(&o_ch[b..b+6]);
-        let done = o_ch[b+5] >= 1.0 || o_ch[b+3] <= 0.0;
-        t_ch[i] = if done { 1 } else { 0 };
-        if done {
-            o_ch[b] = 3.05 + 0.70 * rng(s); o_ch[b+1] = 0.85; o_ch[b+2] = 1.0; o_ch[b+3] = 1.0; o_ch[b+4] = 0.0; o_ch[b+5] = 0.0;
-        }
+        let done = o_ch[b+5] >= 1.0 || o_ch[b+3] <= 0.0; t_ch[i] = if done { 1 } else { 0 };
+        if done { o_ch[b] = 3.05 + 0.70 * crng(base_seed, step_id, gid, 1); o_ch[b+1] = 0.85; o_ch[b+2] = 1.0; o_ch[b+3] = 1.0; o_ch[b+4] = 0.0; o_ch[b+5] = 0.0; }
     }
 }
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn c_reset(env: *mut SimmraVec) {
-    let e = unsafe { &mut *env };
-    let obs = unsafe { slice::from_raw_parts_mut(e.obs, e.n_envs * 6) };
-    let tobs = unsafe { slice::from_raw_parts_mut(e.term_obs, e.n_envs * 6) };
-    let term = unsafe { slice::from_raw_parts_mut(e.terminals, e.n_envs) };
-    for i in 0..e.n_envs {
-        let b = i * 6;
-        obs[b] = 3.05 + 0.70 * rng(&mut e.seed); obs[b+1] = 0.85; obs[b+2] = 1.0; obs[b+3] = 1.0; obs[b+4] = 0.0; obs[b+5] = 0.0;
-        term[i] = 0;
-    }
-    tobs.copy_from_slice(obs);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn c_step(env: *mut SimmraVec) {
-    let e = unsafe { &mut *env };
-    let n_envs = e.n_envs;
-    let obs = unsafe { slice::from_raw_parts_mut(e.obs, n_envs * 6) };
-    let tobs = unsafe { slice::from_raw_parts_mut(e.term_obs, n_envs * 6) };
-    let act = unsafe { slice::from_raw_parts(e.actions, n_envs) };
-    let rew = unsafe { slice::from_raw_parts_mut(e.rewards, n_envs) };
-    let term = unsafe { slice::from_raw_parts_mut(e.terminals, n_envs) };
-    let base_seed = e.seed;
-    if n_envs < 32768 {
-        let mut s = base_seed | 1;
-        step_chunk(obs, tobs, act, rew, term, &mut s);
-    } else {
-        let nth = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
-        let chunk = (n_envs + nth - 1) / nth;
-        std::thread::scope(|sc| {
-            for (tid, (((o_ch, to_ch), a_ch), (r_ch, t_ch))) in obs.chunks_mut(chunk * 6)
-                .zip(tobs.chunks_mut(chunk * 6))
-                .zip(act.chunks(chunk))
-                .zip(rew.chunks_mut(chunk).zip(term.chunks_mut(chunk)))
-                .enumerate()
-            {
-                sc.spawn(move || {
-                    let mut s = base_seed.wrapping_add((tid as u64).wrapping_mul(0x9E3779B97F4A7C15)) | 1;
-                    step_chunk(o_ch, to_ch, a_ch, r_ch, t_ch, &mut s);
-                });
-            }
-        });
-    }
-    e.seed = base_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-}
-
-#[repr(C)]
+#[unsafe(no_mangle)] pub unsafe extern "C" fn c_reset(env: *mut SimmraVec) { let e = unsafe { &mut *env }; e.step = 0; let obs = unsafe { slice::from_raw_parts_mut(e.obs, e.n_envs * 6) }; let tobs = unsafe { slice::from_raw_parts_mut(e.term_obs, e.n_envs * 6) }; let term = unsafe { slice::from_raw_parts_mut(e.terminals, e.n_envs) }; for i in 0..e.n_envs { let b = i * 6; obs[b] = 3.05 + 0.70 * crng(e.seed, 0, i, 2); obs[b+1] = 0.85; obs[b+2] = 1.0; obs[b+3] = 1.0; obs[b+4] = 0.0; obs[b+5] = 0.0; term[i] = 0; } tobs.copy_from_slice(obs); }
+#[unsafe(no_mangle)] pub unsafe extern "C" fn c_step(env: *mut SimmraVec) { let e = unsafe { &mut *env }; let n_envs = e.n_envs; let obs = unsafe { slice::from_raw_parts_mut(e.obs, n_envs * 6) }; let tobs = unsafe { slice::from_raw_parts_mut(e.term_obs, n_envs * 6) }; let act = unsafe { slice::from_raw_parts(e.actions, n_envs) }; let rew = unsafe { slice::from_raw_parts_mut(e.rewards, n_envs) }; let term = unsafe { slice::from_raw_parts_mut(e.terminals, n_envs) }; let (base_seed, step_id) = (e.seed, e.step); if n_envs < 32768 { step_chunk(obs, tobs, act, rew, term, base_seed, step_id, 0); } else { let nth = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8); let chunk = (n_envs + nth - 1) / nth; std::thread::scope(|sc| { for (tid, (((o_ch, to_ch), a_ch), (r_ch, t_ch))) in obs.chunks_mut(chunk * 6).zip(tobs.chunks_mut(chunk * 6)).zip(act.chunks(chunk)).zip(rew.chunks_mut(chunk).zip(term.chunks_mut(chunk))).enumerate() { let env_off = tid * chunk; sc.spawn(move || { step_chunk(o_ch, to_ch, a_ch, r_ch, t_ch, base_seed, step_id, env_off); }); } }); } e.step = step_id.wrapping_add(1); }
 pub struct PpoStats { pub sps: f64, pub uptime_ms: f64, pub ep_return: f32, pub v_loss: f32, pub entropy: f32, pub kl: f32, pub clipfrac: f32 }
 
 #[unsafe(no_mangle)]
@@ -117,7 +51,7 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
     let mut act = vec![0_i32; n_envs];
     let mut rew = vec![0.0_f32; n_envs];
     let mut term = vec![0_u8; n_envs];
-    let mut sv = SimmraVec { n_envs, seed, obs: obs.as_mut_ptr(), term_obs: tobs.as_mut_ptr(), actions: act.as_ptr(), rewards: rew.as_mut_ptr(), terminals: term.as_mut_ptr() };
+    let mut sv = SimmraVec { n_envs, seed, step: 0, obs: obs.as_mut_ptr(), term_obs: tobs.as_mut_ptr(), actions: act.as_ptr(), rewards: rew.as_mut_ptr(), terminals: term.as_mut_ptr() };
     unsafe { c_reset(&mut sv); }
 
     let (mut b_obs, mut b_act, mut b_lp, mut b_rew, mut b_dn, mut b_val) = (vec![0.0_f32; batch*6], vec![0_usize; batch], vec![0.0_f32; batch], vec![0.0_f32; batch], vec![0.0_f32; batch], vec![0.0_f32; batch]);
@@ -267,33 +201,19 @@ pub unsafe extern "C" fn c_filter_nav_segments(
     }
     kept
 }
-
-#[no_mangle]
-pub unsafe extern "C" fn c_emit_multi_prism_stl(
-    boxes: *const f32, n_boxes: usize, out_buf: *mut u8
-) -> usize {
-    let b = std::slice::from_raw_parts(boxes, n_boxes * 6);
-    let total_tris = n_boxes * 12;
-    let total_bytes = 84 + total_tris * 50;
-    let out = std::slice::from_raw_parts_mut(out_buf, total_bytes);
-    out[..80].fill(0);
-    out[..24].copy_from_slice(b"SIMMRA_RUST_BARE_STL_V1 ");
-    out[80..84].copy_from_slice(&(total_tris as u32).to_le_bytes());
+#[unsafe(no_mangle)] pub unsafe extern "C" fn c_emit_multi_prism_stl(boxes: *const f32, n_boxes: usize, out_buf: *mut u8, out_capacity: usize) -> usize {
+    if boxes.is_null() || out_buf.is_null() { return 0; }
+    let Some(total_tris) = n_boxes.checked_mul(12) else { return 0; };
+    let Some(tri_bytes) = total_tris.checked_mul(50) else { return 0; };
+    let Some(total_bytes) = tri_bytes.checked_add(84) else { return 0; };
+    if out_capacity < total_bytes { return 0; }
+    let Some(n_floats) = n_boxes.checked_mul(6) else { return 0; };
+    let b = unsafe { std::slice::from_raw_parts(boxes, n_floats) };
+    for i in 0..n_boxes { let (x0, y0, z0, x1, y1, z1) = (b[i*6], b[i*6+1], b[i*6+2], b[i*6+3], b[i*6+4], b[i*6+5]); if !(x0.is_finite() && y0.is_finite() && z0.is_finite() && x1.is_finite() && y1.is_finite() && z1.is_finite()) || x0 > x1 || y0 > y1 || z0 > z1 { return 0; } }
+    let out = unsafe { std::slice::from_raw_parts_mut(out_buf, total_bytes) };
+    out[..80].fill(0); out[..24].copy_from_slice(b"SIMMRA_RUST_BARE_STL_V1 "); out[80..84].copy_from_slice(&(total_tris as u32).to_le_bytes());
     let mut off = 84usize;
-    let mut push_tri = |n: [f32; 3], v0: [f32; 3], v1: [f32; 3], v2: [f32; 3]| {
-        for v in [n, v0, v1, v2] {
-            for c in v { out[off..off+4].copy_from_slice(&c.to_le_bytes()); off += 4; }
-        }
-        out[off] = 0; out[off+1] = 0; off += 2;
-    };
-    for i in 0..n_boxes {
-        let (x0, y0, z0, x1, y1, z1) = (b[i*6], b[i*6+1], b[i*6+2], b[i*6+3], b[i*6+4], b[i*6+5]);
-        let p = [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
-        let faces: [([f32;3], usize, usize, usize, usize); 6] = [
-            ([0.,0.,-1.],0,3,2,1), ([0.,0.,1.],4,5,6,7), ([0.,-1.,0.],0,1,5,4),
-            ([0.,1.,0.],2,3,7,6), ([-1.,0.,0.],3,0,4,7), ([1.,0.,0.],1,2,6,5)
-        ];
-        for (n, a, c0, c1, d) in faces { push_tri(n, p[a], p[c0], p[c1]); push_tri(n, p[a], p[c1], p[d]); }
-    }
+    let mut push_tri = |n: [f32; 3], v0: [f32; 3], v1: [f32; 3], v2: [f32; 3]| { for vec in [n, v0, v1, v2] { for c in vec { out[off..off+4].copy_from_slice(&c.to_le_bytes()); off += 4; } } out[off..off+2].fill(0); off += 2; };
+    for i in 0..n_boxes { let (x0, y0, z0, x1, y1, z1) = (b[i*6], b[i*6+1], b[i*6+2], b[i*6+3], b[i*6+4], b[i*6+5]); for (n, v) in [([0.0,0.0,-1.0],[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]]),([0.0,0.0,1.0],[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]]),([0.0,-1.0,0.0],[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]]),([0.0,1.0,0.0],[[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]]),([-1.0,0.0,0.0],[[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]]),([1.0,0.0,0.0],[[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1]])] { push_tri(n, v[0], v[1], v[2]); push_tri(n, v[0], v[2], v[3]); } }
     total_bytes
 }

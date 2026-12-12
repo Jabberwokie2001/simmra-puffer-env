@@ -1,12 +1,12 @@
 ﻿# SIMMRA Civil-Resilience Environment (`simmra_puffer_env`)
 
-A standalone Rust + Python vectorized RL environment modeling coupled flood-surge response, 48V microgrid dispatch, hospital backup reserve margins, and transit bridge availability under IGIA (Inter-Generational Infrastructure Architecture) constraints.
+A standalone Rust + Python vectorized RL environment modeling coupled flood-surge response, 48V microgrid dispatch, hospital backup reserve margins, and transit bridge availability for coupled civil-infrastructure policy experimentation.
 
 ## Scope & Physical Model Disclosure
 This repository is a **high-throughput computational research prototype** designed for fast multi-agent / RL policy experimentation, not a spatially distributed hydraulic engineering solver:
 - **Hydrology (`c_step`):** Lumped 1D mass-continuity scalar water-level surrogate (`dh/dt = (Q_in - Q_manning - Q_barrier) / A`, `dt = 300s`, basin area `A = 2.4e6 m^2`, Manning `n = 0.032`, `S0 = 0.0004`), rather than a 1D/2D spatial Saint-Venant PDE solver.
 - **Coupled Subsystems:** 48V microgrid battery state-of-charge (`2400 Wh` capacity), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup autonomy countdown.
-- **Execution & Parallelism:** Inner `c_step` physics loop runs zero-heap-allocation in the single-core inline loop over contiguous C-ABI buffers (single-core SIMD via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.
+- **Execution & Parallelism:** Inner `c_step` physics loop runs zero-heap-allocation in the single-core inline loop over contiguous C-ABI buffers (single-core auto-vectorization hints via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.
 
 ## Acknowledgements
 - **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Modeled on PufferLib's flat-buffer Ocean C-ABI design (`c_reset` / `c_step` over contiguous observations, actions, rewards, and terminals arrays).
@@ -28,13 +28,14 @@ Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external M
 
 | Policy | Median (P50) | IQR (P75-P25) | CVaR Worst-20% | Mean +- Std |
 | :--- | :---: | :---: | :---: | :---: |
-| **Hold (No-Op)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
-| **Random Policy** | `0.8944` | `0.0001` | `0.8943` | `0.8944 +- 0.0001` |
-| **Rule Heuristic** | `0.8984` | `0.0001` | `0.8983` | `0.8984 +- 0.0001` |
-| **Threshold (`>4.75m`)** | `0.9170` | `0.0001` | `0.9169` | `0.9170 +- 0.0000` |
-| **Untrained Prior** | `0.8952` | `0.0244` | `0.8656` | `0.8925 +- 0.0186` |
-| **Trained PPO (422p)** | **`0.9135`** | `0.0154` | `0.9122` | **`0.9186 +- 0.0077`** |
-| **Delta (`PPO - Thr475`)** | `-0.0035` | `0.0154` | `-0.0048` | **`+0.0016 +- 0.0077`** |
+| **Hold (No-Op)** | `0.8972` | `0.0002` | `0.8971` | `0.8973 +- 0.0002` |
+| **Random Policy** | `0.8945` | `0.0001` | `0.8944` | `0.8945 +- 0.0001` |
+| **Rule Heuristic** | `0.8984` | `0.0000` | `0.8983` | `0.8984 +- 0.0000` |
+| **Threshold (>4.75m)** | `0.9170` | `0.0000` | `0.9170` | `0.9170 +- 0.0000` |
+| **Tuned Rule (time+SoC)** | `0.9408` | `0.0000` | `0.9408` | `0.9408 +- 0.0000` |
+| **Untrained Prior** | `0.8708` | `0.0213` | `0.8592` | `0.8762 +- 0.0159` |
+| **Trained PPO (422p)** | `0.9270` | `0.0039` | `0.9247` | `0.9272 +- 0.0021` |
+| **Delta (PPO - Tuned)** | `-0.0139` | `0.0038` | `-0.0161` | `-0.0137 +- 0.0021` |
 
 ## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
 - `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).

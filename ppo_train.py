@@ -15,7 +15,7 @@ def _featurize(obs: np.ndarray) -> np.ndarray:
         (0.85 - obs[:, 2]) * 3.0,
         (0.85 - obs[:, 3]) * 3.0,
         obs[:, 4] - 0.5,
-        np.ones(len(obs), dtype=np.float32),
+        (obs[:, 5] - 0.5) * 2.0,
     ]).astype(np.float32)
 
 def _policy_act(obs: np.ndarray, W1: np.ndarray, b1: np.ndarray, Wpi: np.ndarray, bpi: np.ndarray) -> np.ndarray:
@@ -39,7 +39,7 @@ def _cib_coupled_reward(raw_rew: np.ndarray, obs: np.ndarray, cib_weight: float)
     flood_safe = np.where(obs[:, 0] <= 4.2, 0.05, -0.08 * (obs[:, 0] - 4.2))
     return raw_rew + cib_weight * (hope_margin + flood_safe).astype(np.float32)
 
-def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 60, hid: int = 32, lr: float = 1e-2, cib_weight: float = 0.04, train_seed: int = 2026, eval_seed: int = 99999, save_json: bool = True) -> dict:
+def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 120, hid: int = 32, lr: float = 4e-3, cib_weight: float = 0.04, train_seed: int = 2026, eval_seed: int = 99999, save_json: bool = True) -> dict:
     rng = np.random.default_rng(train_seed)
     env = SimmraPufferEnv(num_envs=num_envs, seed=train_seed)
     obs, _ = env.reset()
@@ -96,8 +96,8 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 60, hid: in
             clipped = ((b_adv > 0) & (ratio > 1.2)) | ((b_adv < 0) & (ratio < 0.8))
             d_lp = np.where(clipped, 0.0, -ratio * b_adv) / N
             d_logits = -probs * d_lp[:, None]; d_logits[rows, b_act] += d_lp
-            ent = -float((probs * np.log(probs + 1e-8)).sum(axis=1).mean())
-            d_logits += 0.005 * probs * (np.log(probs + 1e-8) + ent) / N
+            ent_row = -(probs * np.log(probs + 1e-8)).sum(axis=1, keepdims=True)
+            d_logits += 0.005 * probs * (np.log(probs + 1e-8) + ent_row) / N
             v_pred = (h @ Wv + bv).ravel()
             d_v = 0.5 * (v_pred - ret)[:, None] / N
             gWpi = h.T @ d_logits; gbpi = d_logits.sum(axis=0); gWv = h.T @ d_v; gbv = d_v.sum(axis=0)
