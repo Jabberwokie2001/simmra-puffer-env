@@ -122,7 +122,7 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: in
                 a = _policy_act(o, W1, b1, Wpi, bpi)
             o, rw, tm, _, _ = te.step(a)
             r_sum += float(rw.mean()); terms += int(tm.sum())
-        return round(r_sum / 256.0, 4), terms
+        return float(r_sum / 256.0), terms
 
     hold_r, hold_t = _eval_unseen("hold")
     heur_r, heur_t = _eval_unseen("heuristic")

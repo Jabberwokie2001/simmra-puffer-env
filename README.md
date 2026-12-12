@@ -19,19 +19,21 @@ python multi_seed_bench.py
 ```
 
 Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external ML frameworks):
-- **Vectorized Physics Step (`4,096` envs, `8.19M` steps):** `22.75M` steps/sec (`360.2 ms`)
-- **Native Rust 4-Epoch PPO (`422` params, `3.15M` steps):** `1.37M` steps/sec (`2295.4 ms`)
-- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3.15M` steps):** `507,149` steps/sec (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward).
+- **Vectorized Physics Step (`4,096` envs, `8.19M` steps):** `25.69M` steps/sec (`318.9 ms`)
+- **Native Rust 4-Epoch PPO (`422` params, `3.15M` steps):** `1.32M` steps/sec (`2389.7 ms`)
+- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3.15M` steps):** `508,774` steps/sec (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward).
 
-## True 10-Seed Evaluation (`seeds 99990..99999`, `10.48M` eval steps)
+## True 10-Seed Evaluation (`seeds 99990..99999`, `104.86M` PPO eval steps (`10x10` crossed))
 `multi_seed_bench.py` trains `10` independent policies (`train_seeds 2026..2035`) and evaluates each over `256` steps x `4,096` envs on unseen `eval_seeds 99990..99999` (plus exact 2D slab segment-AABB collision regression check):
 
 | Policy | Median (P50) | IQR (P75-P25) | CVaR Worst-20% | Mean +- Std |
+
 | :--- | :---: | :---: | :---: | :---: |
 | **Hold (No-Op)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
 | **Random Policy** | `0.8944` | `0.0001` | `0.8943` | `0.8944 +- 0.0001` |
-| **Rule Heuristic** | `0.8984` | `0.0000` | `0.8982` | `0.8984 +- 0.0001` |
-| **Trained PPO (422 params)** | **`0.9042`** | `0.0057` | `0.8976` | **`0.9047 +- 0.0051`** |
+| **Rule Heuristic** | `0.8984` | `0.0001` | `0.8983` | `0.8984 +- 0.0001` |
+| **Untrained Prior (Ablation)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
+| **Trained PPO (422 params)** | **`0.9042`** | `0.0058` | `0.8974` | **`0.9047 +- 0.0052`** |
 
 ## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
 - `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).
