@@ -29,9 +29,9 @@ def _cib_coupled_reward(raw_rew: np.ndarray, obs: np.ndarray, cib_weight: float)
     flood_safe = np.where(obs[:, 0] <= 4.2, 0.05, -0.08 * (obs[:, 0] - 4.2))
     return raw_rew + cib_weight * (hope_margin + flood_safe).astype(np.float32)
 
-def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: int = 32, lr: float = 5e-4, cib_weight: float = 0.04) -> dict:
-    rng = np.random.default_rng(2026)
-    env = SimmraPufferEnv(num_envs=num_envs, seed=2026)
+def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: int = 32, lr: float = 5e-4, cib_weight: float = 0.04, train_seed: int = 2026, eval_seed: int = 99999, save_json: bool = True) -> dict:
+    rng = np.random.default_rng(train_seed)
+    env = SimmraPufferEnv(num_envs=num_envs, seed=train_seed)
     obs, _ = env.reset()
     W1 = np.zeros((6, hid), dtype=np.float32)
     for k in range(5):
@@ -110,7 +110,7 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: in
     tot_steps = num_envs * horizon * epochs
 
     def _eval_unseen(mode: str) -> tuple[float, int]:
-        te = SimmraPufferEnv(num_envs=num_envs, seed=99999)
+        te = SimmraPufferEnv(num_envs=num_envs, seed=eval_seed)
         o, _ = te.reset()
         r_sum, terms = 0.0, 0
         for _ in range(256):
@@ -135,7 +135,7 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: in
         "train_steps": tot_steps,
         "train_sps": int(tot_steps / max(1e-6, train_s)),
         "cib_hope_weight": cib_weight,
-        "unseen_seed": 99999,
+        "train_seed": train_seed, "unseen_seed": eval_seed,
         "unseen_hold_reward": hold_r,
         "unseen_heuristic_reward": heur_r,
         "unseen_ppo_reward": ppo_r,
@@ -144,7 +144,8 @@ def train_ppo(num_envs: int = 4096, horizon: int = 32, epochs: int = 24, hid: in
         "action_names": ACTION_NAMES,
         "weights": {"W1": np.round(W1, 5).tolist(), "b1": np.round(b1, 5).tolist(), "Wpi": np.round(Wpi, 5).tolist(), "bpi": np.round(bpi, 5).tolist()},
     }
-    (Path(__file__).resolve().parent / "trained_ppo_cascade_policy.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    if save_json:
+        (Path(__file__).resolve().parent / "trained_ppo_cascade_policy.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
     return {k: v for k, v in out.items() if k != "weights"}
 
 if __name__ == "__main__":

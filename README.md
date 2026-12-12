@@ -1,25 +1,38 @@
 # SIMMRA Civil-Resilience Environment (`simmra_puffer_env`)
 
-A standalone, zero-allocation Rust + Python vectorized RL environment modeling coupled compound flood-surge, microgrid dispatch, hospital reserve margins, and transit corridor flow under **IGIA** (Inter-Generational Infrastructure Architecture) constraints.
+A standalone Rust + Python vectorized RL environment modeling coupled flood-surge response, 48V microgrid dispatch, hospital backup reserve margins, and transit bridge availability under IGIA (Inter-Generational Infrastructure Architecture) constraints.
+
+## Scope & Physical Model Disclosure
+This repository is a **high-throughput computational research prototype** designed for fast multi-agent / RL policy experimentation, not a spatially distributed hydraulic engineering solver:
+- **Hydrology (`c_step`):** Lumped 1D mass-continuity scalar water-level surrogate (`dh/dt = (Q_in - Q_manning - Q_barrier) / A`, `dt = 300s`, basin area `A = 2.4e6 m^2`, Manning `n = 0.032`, `S0 = 0.0004`), rather than a 1D/2D spatial Saint-Venant PDE solver.
+- **Coupled Subsystems:** 48V microgrid battery state-of-charge (`2400 Wh` capacity), thresholded Ottawa bridge availability (`4.85m..5.60m`), and hospital `240 min` backup autonomy countdown.
+- **Execution & Parallelism:** Inner `c_step` physics loop runs zero-allocation over contiguous C-ABI buffers (single-core SIMD via `-C target-cpu=native` below `32,768` envs; multi-core `std::thread::scope` at `>= 32,768` envs). Rust `c_train_ppo` parallelizes gradient accumulation via `std::thread::scope`.
 
 ## Acknowledgements
-- **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Built directly on PufferLib's flat-buffer `Ocean` C-ABI design (`c_reset` / `c_step` over contiguous `observations`, `actions`, `rewards`, and `terminals` arrays) and token-dense engineering style (` `).
-- **Open Civic Data:** Grounded in ECCC hydrometric thresholds (`02KF005` / `02LA004`) and NRCan/Ottawa infrastructure topologies.
+- **PufferLib (`@jsuarez` / Joseph Suarez & Costa Huang):** Built on PufferLib's flat-buffer Ocean C-ABI design (`c_reset` / `c_step` over contiguous observations, actions, rewards, and terminals arrays).
+- **Open Civic Data:** Thresholds parameterized from ECCC hydrometric gauges (`02KF005` / `02LA004`) and Ottawa bridge elevation cutoffs.
 
-## Quickstart & CPU Benchmarks
+## Quickstart & Verified CPU Benchmarks
 ```bash
 python run_bench.py
+python multi_seed_bench.py
 ```
-- **Vectorized Physics Step (`4,096` envs):** `51.6M - 123.9M steps/sec` (Saint-Venant continuity + Manning discharge + Noether Wh energy conservation)
-- **Fused Multi-Core AVX2 4-Epoch PPO (`422` params):** `1.18M - 1.29M steps/sec` on CPU with zero external ML dependencies
 
-## Apples-to-Apples Unseen-Seed Evaluation (`seed=99999`, `256` steps x `4,096` envs)
-- **Hardware / Execution Disclosure:** All benchmarks execute **100% on CPU** (multi-core AVX2 Rust via `std::thread::scope`, zero GPU/CUDA, zero external ML frameworks).
-- **Hold (`No-Op`):** `0.9005` mean step reward
-- **Random Policy:** `0.8943` mean step reward
-- **Domain Rule-Heuristic (`Threshold Actuators`):** `0.9041` mean step reward
-- **Trained 4-Epoch PPO (`422` params, `3.15M` training steps):** Evaluated head-to-head on unseen `seed=99999` (`python run_bench.py` prints exact live scores).
+Measured on CPU (`rustc -O -C target-cpu=native`, zero GPU/CUDA, zero external ML frameworks):
+- **Vectorized Physics Step (`4,096` envs, `8.19M` steps):** `22.75M` steps/sec (`360.2 ms`)
+- **Native Rust 4-Epoch PPO (`422` params, `3.15M` steps):** `1.37M` steps/sec (`2295.4 ms`)
+- **Pure NumPy + Rust C-ABI PPO (`ppo_train.py`, `3.15M` steps):** `507,149` steps/sec (uses domain-structured weight initialization and CIB-coupled reward shaping during training; evaluated on unshaped environment reward).
 
-## Bare-Metal Extensions (`ppo_train.py` & `simmra_puffer.rs`)
-- **`python ppo_train.py`:** Zero-dependency NumPy + Rust C-ABI 4-epoch PPO trainer (`0.9013` mean reward on unseen `seed=99999`, beating Hold `0.8968` & Heuristic `0.8983`).
-- **`c_filter_nav_segments` & `c_emit_multi_prism_stl`:** Native Rust segment-vs-AABB spatial collision filter and watertight binary STL procedural mesh exporter.
+## True 10-Seed Evaluation (`seeds 99990..99999`, `10.48M` eval steps)
+`multi_seed_bench.py` trains `10` independent policies (`train_seeds 2026..2035`) and evaluates each over `256` steps x `4,096` envs on unseen `eval_seeds 99990..99999` (plus exact 2D slab segment-AABB collision regression check):
+
+| Policy | Median (P50) | IQR (P75-P25) | CVaR Worst-20% | Mean +- Std |
+| :--- | :---: | :---: | :---: | :---: |
+| **Hold (No-Op)** | `0.8971` | `0.0004` | `0.8968` | `0.8971 +- 0.0002` |
+| **Random Policy** | `0.8944` | `0.0001` | `0.8943` | `0.8944 +- 0.0001` |
+| **Rule Heuristic** | `0.8984` | `0.0000` | `0.8982` | `0.8984 +- 0.0001` |
+| **Trained PPO (422 params)** | **`0.9042`** | `0.0057` | `0.8976` | **`0.9047 +- 0.0051`** |
+
+## Native Geometry & Spatial Utilities (`simmra_puffer.rs`)
+- `c_filter_nav_segments`: Exact 2D slab method line-segment vs. AABB intersection filter (verified against through-box segments whose endpoints and midpoint lie outside the obstacle box).
+- `c_emit_multi_prism_stl`: Watertight binary STL procedural mesh exporter (`12` triangles / `600` bytes per prism).

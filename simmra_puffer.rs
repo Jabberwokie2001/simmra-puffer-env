@@ -1,4 +1,4 @@
-// CE-751P | SIMMRA Civil-Resilience Kernel (Saint-Venant Continuity + Manning + Noether Wh Conservation)
+// CE-751P | SIMMRA Civil-Resilience Surrogate Kernel (Lumped 1D Continuity-Discharge + 48V Wh Balance)
 use std::slice;
 #[repr(C)]
 pub struct SimmraVec { pub n_envs: usize, pub seed: u64, pub obs: *mut f32, pub actions: *const i32, pub rewards: *mut f32, pub terminals: *mut u8 }
@@ -11,34 +11,51 @@ pub unsafe extern "C" fn c_reset(env: *mut SimmraVec) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn c_step(env: *mut SimmraVec) {
-    // Physical constants grounded in ottawa_hydro_meteo.py & ottawa_real_gis_graph.py:
-    // Basin area A=2.4e6 m^2, dt=300s (5 min), Manning n=0.032, slope S0=0.0004, Chaudiere cutoff=4.85m, Parliament Z=-1=4.20m, Hospital backup=240 min
+    // Lumped 1D continuity-discharge & 48V energy-balance kernel (dt=300s, A=2.4e6 m^2, Manning n=0.032)
     let (dt, area, manning_inv, s0_sqrt) = (300.0_f32, 2_400_000.0_f32, 1.0_f32 / 0.032_f32, 0.02_f32);
-    let e = unsafe { &mut *env }; let obs = unsafe { slice::from_raw_parts_mut(e.obs, e.n_envs * 6) }; let act = unsafe { slice::from_raw_parts(e.actions, e.n_envs) };
-    let rew = unsafe { slice::from_raw_parts_mut(e.rewards, e.n_envs) }; let term = unsafe { slice::from_raw_parts_mut(e.terminals, e.n_envs) };
-    for i in 0..e.n_envs {
-        let b = i * 6; let h = obs[b];
-        let q_in = 850.0 + 1450.0 * rng(&mut e.seed); // Ottawa River inflow m^3/s (normal -> freshet)
-        let q_manning = manning_inv * (180.0 * h) * h.powf(0.6667) * s0_sqrt; // Q = (1/n)*A*R^(2/3)*S0^(1/2)
-        let q_barrier = if act[i] == 1 { 420.0 } else { 0.0 }; // Floodgate / inflatable barrier diversion m^3/s
-        obs[b] = (h + ((q_in - q_manning - q_barrier) * dt) / area).clamp(1.80, 6.50); // Saint-Venant mass continuity
-        // Noether Wh energy balance on 48V microgrid bank (E_cap = 2400 Wh, 120W/bus rationing, 320W rail charge)
-        let p_net_w = (if act[i] == 2 { 320.0 } else { 90.0 }) - (if obs[b] > 4.20 { 260.0 } else { 140.0 });
-        obs[b+1] = (obs[b+1] + (p_net_w * (dt / 3600.0)) / 2400.0).clamp(0.0, 1.0);
-        // Ottawa bridge cutoffs (Chaudiere 4.85m, Champlain 5.10m, Portage 5.20m, Alexandra 5.30m, Mac-Cartier 5.60m)
-        let open_brg = [4.85_f32, 5.10, 5.20, 5.30, 5.60].iter().filter(|&&c| obs[b] <= c).count() as f32;
-        obs[b+2] = ((open_brg / 5.0) * if act[i] == 3 { 1.15 } else { 1.0 }).clamp(0.0, 1.0);
-        // Hospital 240-min backup autonomy countdown when Britannia/Lemieux WTP (5.05m / 4.95m) or Slater Sub stressed
-        let wtp_ok = obs[b] <= 4.95 && obs[b+1] >= 0.35;
-        let d_hosp = if wtp_ok { if act[i] == 4 { 5.0 / 240.0 } else { 1.0 / 240.0 } } else { -5.0 / 240.0 };
-        obs[b+3] = (obs[b+3] + d_hosp).clamp(0.0, 1.0);
-        obs[b+4] = if obs[b] > 4.85 { 2.0 } else if obs[b+1] < 0.45 { 1.0 } else { 0.0 };
-        obs[b+5] += 1.0 / 72.0; // 72 * 5 min = 360 min (6-hour emergency window per ottawa_real_gis_graph.py)
-        let u_cost = if act[i] > 0 { 0.05 } else { 0.0 };
-        rew[i] = 0.40 * obs[b+3] + 0.35 * obs[b+2] + 0.25 * obs[b+1] - u_cost;
-        let done = obs[b+5] >= 1.0 || obs[b+3] <= 0.0; term[i] = if done { 1 } else { 0 };
-        if done { obs[b] = 3.05 + 0.70 * rng(&mut e.seed); obs[b+1] = 0.85; obs[b+2] = 1.0; obs[b+3] = 1.0; obs[b+4] = 0.0; obs[b+5] = 0.0; }
-    }
+    let e = unsafe { &mut *env };
+    let n_envs = e.n_envs;
+    let obs = unsafe { slice::from_raw_parts_mut(e.obs, n_envs * 6) };
+    let act = unsafe { slice::from_raw_parts(e.actions, n_envs) };
+    let rew = unsafe { slice::from_raw_parts_mut(e.rewards, n_envs) };
+    let term = unsafe { slice::from_raw_parts_mut(e.terminals, n_envs) };
+    let base_seed = e.seed;
+    let nth = if n_envs >= 32768 { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8) } else { 1 };
+    let chunk = (n_envs + nth - 1) / nth;
+    std::thread::scope(|sc| {
+        for (tid, ((o_ch, a_ch), (r_ch, t_ch))) in obs.chunks_mut(chunk * 6)
+            .zip(act.chunks(chunk))
+            .zip(rew.chunks_mut(chunk).zip(term.chunks_mut(chunk)))
+            .enumerate()
+        {
+            sc.spawn(move || {
+                let mut s = base_seed.wrapping_add((tid as u64).wrapping_mul(0x9E3779B97F4A7C15)) | 1;
+                for i in 0..a_ch.len() {
+                    let b = i * 6;
+                    let h = o_ch[b];
+                    let q_in = 850.0 + 1450.0 * rng(&mut s);
+                    let q_manning = manning_inv * (180.0 * h) * h.powf(0.6667) * s0_sqrt;
+                    let q_barrier = if a_ch[i] == 1 { 420.0 } else { 0.0 };
+                    o_ch[b] = (h + ((q_in - q_manning - q_barrier) * dt) / area).clamp(1.80, 6.50);
+                    let p_net_w = (if a_ch[i] == 2 { 320.0 } else { 90.0 }) - (if o_ch[b] > 4.20 { 260.0 } else { 140.0 });
+                    o_ch[b+1] = (o_ch[b+1] + (p_net_w * (dt / 3600.0)) / 2400.0).clamp(0.0, 1.0);
+                    let open_brg = [4.85_f32, 5.10, 5.20, 5.30, 5.60].iter().filter(|&&c| o_ch[b] <= c).count() as f32;
+                    o_ch[b+2] = ((open_brg / 5.0) * if a_ch[i] == 3 { 1.15 } else { 1.0 }).clamp(0.0, 1.0);
+                    let wtp_ok = o_ch[b] <= 4.95 && o_ch[b+1] >= 0.35;
+                    let d_hosp = if wtp_ok { if a_ch[i] == 4 { 5.0 / 240.0 } else { 1.0 / 240.0 } } else { -5.0 / 240.0 };
+                    o_ch[b+3] = (o_ch[b+3] + d_hosp).clamp(0.0, 1.0);
+                    o_ch[b+4] = if o_ch[b] > 4.85 { 2.0 } else if o_ch[b+1] < 0.45 { 1.0 } else { 0.0 };
+                    o_ch[b+5] += 1.0 / 72.0;
+                    let u_cost = if a_ch[i] > 0 { 0.05 } else { 0.0 };
+                    r_ch[i] = 0.40 * o_ch[b+3] + 0.35 * o_ch[b+2] + 0.25 * o_ch[b+1] - u_cost;
+                    let done = o_ch[b+5] >= 1.0 || o_ch[b+3] <= 0.0;
+                    t_ch[i] = if done { 1 } else { 0 };
+                    if done { o_ch[b] = 3.05 + 0.70 * rng(&mut s); o_ch[b+1] = 0.85; o_ch[b+2] = 1.0; o_ch[b+3] = 1.0; o_ch[b+4] = 0.0; o_ch[b+5] = 0.0; }
+                }
+            });
+        }
+    });
+    e.seed = base_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
 }
 
 #[repr(C)]
@@ -171,25 +188,40 @@ pub unsafe extern "C" fn c_train_ppo(n_envs: usize, horizon: usize, epochs: usiz
 }
 
 
-#[no_mangle]
+#[inline]
+fn seg_aabb_hit(x0: f32, y0: f32, x1: f32, y1: f32, minx: f32, miny: f32, maxx: f32, maxy: f32) -> bool {
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let (mut tmin, mut tmax) = (0.0_f32, 1.0_f32);
+    for (p0, d, lo, hi) in [(x0, dx, minx, maxx), (y0, dy, miny, maxy)] {
+        if d.abs() < 1e-12 {
+            if p0 < lo || p0 > hi { return false; }
+        } else {
+            let inv = 1.0 / d;
+            let (mut t1, mut t2) = ((lo - p0) * inv, (hi - p0) * inv);
+            if t1 > t2 { std::mem::swap(&mut t1, &mut t2); }
+            tmin = tmin.max(t1);
+            tmax = tmax.min(t2);
+            if tmin > tmax { return false; }
+        }
+    }
+    true
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn c_filter_nav_segments(
     segs: *const f32, n_segs: usize,
     aabbs: *const f32, n_aabbs: usize,
     out_valid: *mut u8
 ) -> usize {
-    let s = std::slice::from_raw_parts(segs, n_segs * 4);
-    let b = std::slice::from_raw_parts(aabbs, n_aabbs * 4);
-    let o = std::slice::from_raw_parts_mut(out_valid, n_segs);
+    let s = unsafe { std::slice::from_raw_parts(segs, n_segs * 4) };
+    let b = unsafe { std::slice::from_raw_parts(aabbs, n_aabbs * 4) };
+    let o = unsafe { std::slice::from_raw_parts_mut(out_valid, n_segs) };
     let mut kept = 0usize;
     for i in 0..n_segs {
         let (x0, y0, x1, y1) = (s[i*4], s[i*4+1], s[i*4+2], s[i*4+3]);
-        let (mx, my) = (0.5 * (x0 + x1), 0.5 * (y0 + y1));
         let mut hit = false;
         for j in 0..n_aabbs {
-            let (minx, miny, maxx, maxy) = (b[j*4], b[j*4+1], b[j*4+2], b[j*4+3]);
-            if (mx >= minx && mx <= maxx && my >= miny && my <= maxy)
-               || (x0 >= minx && x0 <= maxx && y0 >= miny && y0 <= maxy)
-               || (x1 >= minx && x1 <= maxx && y1 >= miny && y1 <= maxy) {
+            if seg_aabb_hit(x0, y0, x1, y1, b[j*4], b[j*4+1], b[j*4+2], b[j*4+3]) {
                 hit = true;
                 break;
             }
@@ -198,7 +230,6 @@ pub unsafe extern "C" fn c_filter_nav_segments(
     }
     kept
 }
-
 
 #[no_mangle]
 pub unsafe extern "C" fn c_emit_multi_prism_stl(
